@@ -1,0 +1,59 @@
+name: Buat APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      V: 4.4.1
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Siapkan Godot
+        run: |
+          U=https://github.com/godotengine/godot/releases/download/$V-stable
+          wget -q $U/Godot_v$V-stable_linux.x86_64.zip $U/Godot_v$V-stable_export_templates.tpz
+          unzip -q Godot_v$V-stable_linux.x86_64.zip
+          sudo mv Godot_v$V-stable_linux.x86_64 /usr/local/bin/godot
+          T=$HOME/.local/share/godot/export_templates/$V.stable
+          mkdir -p $T ~/.config/godot
+          unzip -q -j Godot_v$V-stable_export_templates.tpz -d $T
+          keytool -genkeypair -keystore /tmp/debug.keystore -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug" -keyalg RSA -validity 9999
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > ~/.config/godot/editor_settings-4.4.tres
+      - name: Buka proyek dan periksa skrip
+        run: |
+          unzip -q SangPenunggu_Godot.zip
+          cd SangPenunggu
+          cat > export_presets.cfg <<'EOF'
+          [preset.0]
+          name="Android"
+          platform="Android"
+          runnable=true
+          export_filter="all_resources"
+          export_path=""
+
+          [preset.0.options]
+          architectures/armeabi-v7a=true
+          architectures/arm64-v8a=true
+          package/unique_name="com.sangpenunggu.game"
+          package/name="Sang Penunggu"
+          screen/immersive_mode=true
+          EOF
+          godot --headless --import
+          godot --headless --quit-after 300 2>&1 | tee ../log.txt
+          if grep -E "SCRIPT ERROR|Parse Error" ../log.txt; then exit 1; fi
+      - name: Ekspor APK
+        run: |
+          mkdir hasil
+          cd SangPenunggu
+          godot --headless --export-debug Android ../hasil/SangPenunggu.apk
+          test -f ../hasil/SangPenunggu.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SangPenunggu-APK
+          path: hasil/SangPenunggu.apk
